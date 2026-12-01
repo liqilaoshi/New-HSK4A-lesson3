@@ -50,19 +50,19 @@
       color: #2E7D32;
       font-weight: 700;
       background-color: #E8F5E9;
-      padding: 1px 6px;
-      border-radius: 6px;
+      padding: 0 2px;
+      margin: 0;
+      border-radius: 4px;
       border-bottom: 2px solid #4CAF50;
       cursor: pointer;
       position: relative;
-      display: inline-block;
+      display: inline;
       transition: all 0.2s ease;
     }
 
     .vocab-hl:hover {
       background-color: #4CAF50;
       color: #ffffff;
-      transform: translateY(-2px);
     }
 
     .vocab-tooltip {
@@ -645,9 +645,671 @@
       { id: 12, prefix: '', correct: '会乱花钱', keywords: ['乱花钱', '会乱花钱'], suffix: '。怎么才能' },
       { id: 13, prefix: '', correct: '管住自己不乱花钱呢', keywords: ['管住自己', '不乱花钱', '管住'], suffix: '？' }
     ];
-// ... existing code ... -->
+
     // ==========================================
-    // Page 6: Guided Story Retelling (13 Blanks)
+    // 4. Speech Synthesis & Passage Reader
+    // ==========================================
+    const synth = window.speechSynthesis;
+    let isPassageSpeaking = false;
+
+    function speakText(text) {
+      if (!synth) return;
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'zh-CN';
+      utterance.rate = 0.85;
+      synth.speak(utterance);
+    }
+
+    function togglePassageTTS() {
+      if (!synth) return;
+      const btnLabel = document.getElementById('ttsPassageLabel');
+      const btnIcon = document.getElementById('ttsPassageIcon');
+
+      if (isPassageSpeaking) {
+        synth.cancel();
+        isPassageSpeaking = false;
+        if (btnLabel) btnLabel.innerText = '🔊 朗读课文';
+        if (btnIcon) btnIcon.className = 'fa-solid fa-volume-high';
+        return;
+      }
+
+      const fullText = '白家月和陈天中刚到北京时就发现，中国人在饭馆或超市结账时，几乎都用手机支付，只有他们用现金结账。在李文的帮助下，白家月和陈天中也都学会了用手机支付、网购、寄快递等等。在中国网购，不仅选择多、价格不高，而且送货很快，很多留学生甚至改变了自己的购物习惯。不过，由于网购太方便了，动动手指就能买到想要的东西，他们也开始担心自己在网购时会乱花钱。怎么才能管住自己不乱花钱呢？';
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(fullText);
+      utterance.lang = 'zh-CN';
+      utterance.rate = 0.85;
+
+      utterance.onstart = () => {
+        isPassageSpeaking = true;
+        if (btnLabel) btnLabel.innerText = '⏹️ 停止朗读';
+        if (btnIcon) btnIcon.className = 'fa-solid fa-stop';
+      };
+
+      utterance.onend = () => {
+        isPassageSpeaking = false;
+        if (btnLabel) btnLabel.innerText = '🔊 朗读课文';
+        if (btnIcon) btnIcon.className = 'fa-solid fa-volume-high';
+      };
+
+      utterance.onerror = () => {
+        isPassageSpeaking = false;
+        if (btnLabel) btnLabel.innerText = '🔊 朗读课文';
+        if (btnIcon) btnIcon.className = 'fa-solid fa-volume-high';
+      };
+
+      synth.speak(utterance);
+    }
+
+    function speakAllVocab() {
+      const words = vocabData.map(v => v.word).join('，');
+      speakText(words);
+    }
+
+    // ==========================================
+    // 5. 6-Page Navigation Controller
+    // ==========================================
+    function goToPage(pageNum) {
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      const targetPage = document.getElementById(`page${pageNum}`);
+      if (targetPage) targetPage.classList.add('active');
+
+      [1, 2, 3, 4, 5, 6].forEach(i => {
+        const btn = document.getElementById(`tabBtn${i}`);
+        if (btn) {
+          if (i === pageNum) {
+            btn.className = "text-xs px-2.5 py-1.5 rounded-lg bg-white text-emerald-800 font-bold shadow-xs transition";
+          } else {
+            btn.className = "text-xs px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition text-white";
+          }
+        }
+      });
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ==========================================
+    // 6. Page 1: Render New Words Sidebar (18-27)
+    // ==========================================
+    function renderSidebar() {
+      const container = document.getElementById('wordListSidebar');
+      if (!container) return;
+      container.innerHTML = vocabData.map(v => `
+        <div onclick="speakText('${v.word}')" class="bg-white rounded-xl p-2.5 border border-emerald-100 flex items-center justify-between shadow-2xs hover:border-emerald-300 transition cursor-pointer">
+          <div class="flex items-center gap-2.5">
+            <span class="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center justify-center flex-shrink-0">${v.id}</span>
+            <div>
+              <div class="flex items-baseline gap-1.5">
+                <span class="font-bold text-gray-800 text-sm">${v.word}</span>
+                <span class="text-[11px] text-emerald-600 font-mono">${v.pinyin}</span>
+              </div>
+              <div class="text-[10px] text-gray-500">${v.pos} ${v.english}</div>
+            </div>
+          </div>
+          <i class="fa-solid fa-volume-low text-emerald-500 text-xs"></i>
+        </div>
+      `).join('');
+    }
+
+    // ==========================================
+    // 7. Page 2: Multiple Choice Quiz (Part 1)
+    // ==========================================
+    let userAnswers = {};
+    let quizShuffleSeed = 1;
+
+    function getShuffledChoices(item) {
+      const array = [...item.choices];
+      let hash = quizShuffleSeed * 31;
+      for (let i = 0; i < item.word.length; i++) {
+        hash = item.word.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.abs((hash + i * 19) % (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+      return array;
+    }
+
+    function renderQuizPart1() {
+      const container = document.getElementById('quizContainer');
+      if (!container) return;
+      const labels = ['A', 'B', 'C', 'D'];
+      container.innerHTML = vocabData.map((item, idx) => {
+        const choices = getShuffledChoices(item);
+        return `
+          <div class="bg-gray-50/70 rounded-2xl p-4 border border-gray-200">
+            <div class="text-base font-bold text-gray-800 mb-3 flex items-center gap-2">
+              <span class="bg-emerald-600 text-white rounded-lg px-2.5 py-0.5 text-xs font-semibold">${idx + 1}</span>
+              <span>生词“<strong class="text-emerald-700 text-lg">${item.word}</strong>”的正确英文释义是？</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ${choices.map((opt, optIdx) => `
+                <div 
+                  onclick="selectQuizOption(${item.id}, ${optIdx})"
+                  id="opt_${item.id}_${optIdx}"
+                  class="quiz-option bg-white rounded-xl p-3 px-4 border border-gray-200 text-gray-700 text-sm flex items-center justify-between"
+                >
+                  <span><strong class="text-emerald-600 font-semibold mr-1.5">${labels[optIdx]}.</strong>${opt}</span>
+                  <i class="fa-regular fa-circle text-gray-300 opt-icon"></i>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectQuizOption(wordId, selectedOptIdx) {
+      const item = vocabData.find(v => v.id === wordId);
+      const choices = getShuffledChoices(item);
+      userAnswers[wordId] = choices[selectedOptIdx];
+
+      choices.forEach((_, idx) => {
+        const el = document.getElementById(`opt_${wordId}_${idx}`);
+        if (el) {
+          const icon = el.querySelector('.opt-icon');
+          if (idx === selectedOptIdx) {
+            el.className = 'quiz-option selected bg-emerald-600 text-white rounded-xl p-3 px-4 border border-emerald-600 text-sm flex items-center justify-between';
+            if (icon) icon.className = 'fa-solid fa-circle-check text-white opt-icon';
+          } else {
+            el.className = 'quiz-option bg-white rounded-xl p-3 px-4 border border-gray-200 text-gray-700 text-sm flex items-center justify-between';
+            if (icon) icon.className = 'fa-regular fa-circle text-gray-300 opt-icon';
+          }
+        }
+      });
+    }
+
+    function submitQuiz() {
+      if (Object.keys(userAnswers).length < vocabData.length) {
+        showModal('fa-solid fa-triangle-exclamation text-amber-500 bg-amber-50', '未完成题目', `请回答完所有 ${vocabData.length} 道选择题后再提交！`);
+        return;
+      }
+
+      let correctCount = 0;
+      vocabData.forEach(item => {
+        const selected = userAnswers[item.id];
+        const isCorrect = selected === item.english;
+        if (isCorrect) correctCount++;
+
+        const choices = getShuffledChoices(item);
+        choices.forEach((opt, idx) => {
+          const el = document.getElementById(`opt_${item.id}_${idx}`);
+          if (el) {
+            el.classList.remove('selected');
+            if (opt === item.english) {
+              el.classList.add('correct');
+            } else if (opt === selected && !isCorrect) {
+              el.classList.add('wrong');
+            }
+          }
+        });
+      });
+
+      const score = Math.round((correctCount / vocabData.length) * 100);
+      document.getElementById('quizScoreTag').innerText = `${score} 分`;
+
+      if (score === 100) {
+        triggerConfetti();
+        showModal('fa-solid fa-trophy text-emerald-500 bg-emerald-50', '全对！满分！🎉', '恭喜你！生词汉英单项选择题全部答对（得分：100分）！');
+      } else {
+        showModal('fa-solid fa-chart-bar text-blue-500 bg-blue-50', '测试结果', `得分：${score} 分（答对 ${correctCount}/${vocabData.length} 题）。正确答案已用绿框标出。`);
+      }
+    }
+
+    function resetQuiz() {
+      userAnswers = {};
+      quizShuffleSeed++;
+      document.getElementById('quizScoreTag').innerText = '未提交';
+      renderQuizPart1();
+    }
+
+    // ==========================================
+    // 8. Page 3: Single Word Oral Flashcard Test
+    // ==========================================
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let currentSpeechIndex = 0;
+    let passedWordIds = new Set();
+
+    function renderSpeechTest() {
+      const container = document.getElementById('speechContainer');
+      if (!container) return;
+      const item = vocabData[currentSpeechIndex];
+      const isSingleChar = item.word.length === 1;
+      const isPassed = passedWordIds.has(item.id);
+
+      document.getElementById('speechWordIndexTag').innerText = currentSpeechIndex + 1;
+      document.getElementById('speechTotalWordsTag').innerText = vocabData.length;
+      document.getElementById('speechPassedCountTag').innerText = `${passedWordIds.size} / ${vocabData.length}`;
+      const progressPct = Math.round(((currentSpeechIndex + 1) / vocabData.length) * 100);
+      document.getElementById('speechProgressBar').style.width = `${progressPct}%`;
+
+      container.innerHTML = `
+        <div class="bg-gray-50 border-2 ${isPassed ? 'border-emerald-400 bg-emerald-50/30' : 'border-emerald-100'} rounded-3xl p-6 sm:p-8 flex flex-col items-center justify-between shadow-sm min-h-[280px]">
+          <div class="w-full flex justify-between items-start mb-4">
+            <span class="bg-emerald-100 text-emerald-800 text-xs px-3 py-1 rounded-full font-bold">生词 #${item.id}</span>
+            <span id="speechStatus_${item.id}" class="text-xs ${isPassed ? 'text-emerald-700 font-bold border-emerald-300 bg-emerald-50' : 'text-gray-400 border-gray-200 bg-white'} font-medium px-3 py-1 rounded-lg border">
+              ${isPassed ? '✅ 已通过认读' : '请朗读该词语'}
+            </span>
+          </div>
+
+          <div class="text-center my-3">
+            <span class="text-4xl sm:text-5xl font-bold text-gray-800 tracking-widest block">${item.word}</span>
+            <div id="pinyinHint_${item.id}" class="text-base text-emerald-600 font-mono mt-3 hidden">
+              拼音: ${item.pinyin} (${item.pos} ${item.english})
+            </div>
+            ${isSingleChar ? `
+              <div class="mt-3 text-xs sm:text-sm text-emerald-700 font-medium bg-emerald-100/70 border border-emerald-200 px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-lightbulb text-amber-500"></i>
+                <span>想一想，用这个字可以组成哪些词语呢？</span>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="w-full mt-6 pt-4 border-t border-gray-200 flex items-center justify-center gap-3 sm:gap-4">
+            <button 
+              onclick="toggleHint(${item.id})" 
+              class="flex-1 max-w-[140px] py-2.5 px-3 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs sm:text-sm font-medium transition shadow-2xs flex items-center justify-center gap-1.5"
+            >
+              <i class="fa-regular fa-eye text-emerald-600"></i>
+              <span id="hintBtn_${item.id}">显示拼音</span>
+            </button>
+
+            <button 
+              onclick="startWordSpeech(${item.id}, '${item.word}')" 
+              id="micBtn_${item.id}" 
+              class="flex-1 max-w-[160px] py-2.5 px-3 bg-red-500 hover:bg-red-600 text-white rounded-xl text-xs sm:text-sm font-bold transition shadow-md hover:shadow-lg flex items-center justify-center gap-1.5"
+            >
+              <i class="fa-solid fa-microphone"></i>
+              <span>点击朗读</span>
+            </button>
+
+            <button 
+              onclick="speakText('${item.word}')" 
+              class="flex-1 max-w-[140px] py-2.5 px-3 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs sm:text-sm font-medium transition shadow-2xs flex items-center justify-center gap-1.5"
+            >
+              <i class="fa-solid fa-volume-high text-emerald-600"></i>
+              <span>示范发音</span>
+            </button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('prevWordBtn').disabled = currentSpeechIndex === 0;
+      document.getElementById('prevWordBtn').className = currentSpeechIndex === 0 
+        ? "px-5 py-2 bg-gray-100 text-gray-300 font-medium rounded-xl text-sm cursor-not-allowed flex items-center gap-1"
+        : "px-5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-xl text-sm transition flex items-center gap-1";
+
+      document.getElementById('nextWordBtn').disabled = currentSpeechIndex === vocabData.length - 1;
+      document.getElementById('nextWordBtn').className = currentSpeechIndex === vocabData.length - 1
+        ? "px-5 py-2 bg-gray-100 text-gray-300 font-medium rounded-xl text-sm cursor-not-allowed flex items-center gap-1"
+        : "px-5 py-2 hsk-green hover:bg-emerald-600 text-white font-medium rounded-xl text-sm transition flex items-center gap-1 shadow-sm";
+    }
+
+    function prevWordSpeech() {
+      if (currentSpeechIndex > 0) {
+        currentSpeechIndex--;
+        renderSpeechTest();
+      }
+    }
+
+    function nextWordSpeech() {
+      if (currentSpeechIndex < vocabData.length - 1) {
+        currentSpeechIndex++;
+        renderSpeechTest();
+      }
+    }
+
+    function toggleHint(id) {
+      const el = document.getElementById(`pinyinHint_${id}`);
+      const btn = document.getElementById(`hintBtn_${id}`);
+      if (el.classList.contains('hidden')) {
+        el.classList.remove('hidden');
+        btn.innerText = '隐藏拼音';
+      } else {
+        el.classList.add('hidden');
+        btn.innerText = '显示拼音';
+      }
+    }
+
+    function startWordSpeech(id, targetWord) {
+      if (!SpeechRecognition) {
+        showModal('fa-solid fa-circle-info text-amber-500 bg-amber-50', '浏览器提示', '请使用 Chrome 或 Edge 浏览器体验语音识别功能。');
+        return;
+      }
+
+      const rec = new SpeechRecognition();
+      rec.lang = 'zh-CN';
+      rec.continuous = false;
+      rec.interimResults = false;
+
+      const btn = document.getElementById(`micBtn_${id}`);
+      const status = document.getElementById(`speechStatus_${id}`);
+
+      btn.classList.add('mic-recording');
+      status.innerHTML = `<span class="text-red-500 font-bold"><i class="fa-solid fa-wave-square animate-pulse mr-1"></i>请大声朗读该词...</span>`;
+
+      rec.start();
+
+      rec.onresult = (event) => {
+        const transcript = event.results[0][0].transcript.trim().replace(/[。，！？、]/g, '');
+        btn.classList.remove('mic-recording');
+
+        if (transcript.includes(targetWord) || (transcript.length > 0 && targetWord.includes(transcript))) {
+          passedWordIds.add(id);
+          document.getElementById('speechPassedCountTag').innerText = `${passedWordIds.size} / ${vocabData.length}`;
+          triggerConfetti();
+          status.innerHTML = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check mr-1"></i>读对了! ("${transcript}") 🎉</span>`;
+          speakText('读得非常好');
+        } else {
+          status.innerHTML = `<span class="text-red-500 font-medium"><i class="fa-solid fa-xmark mr-1"></i>识别为 "${transcript}"，请再试一次</span>`;
+        }
+      };
+
+      rec.onerror = () => {
+        btn.classList.remove('mic-recording');
+        status.innerHTML = `<span class="text-amber-600">未清楚识别，请点击红色按钮重试</span>`;
+      };
+    }
+
+    // ==========================================
+    // 9. Page 4: Key Sentences Oral Practice
+    // ==========================================
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let sentenceAudioMap = {};
+    let isRecordingMap = {};
+
+    function renderSentencePractice() {
+      const container = document.getElementById('sentenceContainer');
+      if (!container) return;
+      container.innerHTML = sentenceData.map(s => `
+        <div class="bg-gray-50 border border-gray-200 rounded-2xl p-5 shadow-xs">
+          <div class="mb-4">
+            <span class="text-xs text-emerald-700 font-mono block mb-1">${s.pinyin}</span>
+            <h4 class="text-base sm:text-lg font-bold text-gray-800 leading-snug">${s.text}</h4>
+            <p class="text-xs text-gray-500 italic mt-1">${s.english}</p>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-gray-200">
+            <button onclick="speakText('${s.text}')" class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5">
+              <i class="fa-solid fa-volume-high text-emerald-600"></i> 示范音
+            </button>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button 
+                id="recBtn_${s.id}" 
+                onclick="toggleSentenceRecord(${s.id})"
+                class="px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm"
+              >
+                <i class="fa-solid fa-microphone"></i>
+                <span id="recText_${s.id}">开始录音</span>
+              </button>
+
+              <button 
+                id="playSelfBtn_${s.id}"
+                onclick="playSelfRecord(${s.id})"
+                disabled
+                class="px-4 py-2 bg-gray-200 text-gray-400 font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5 cursor-not-allowed"
+              >
+                <i class="fa-solid fa-play"></i> 回放录音
+              </button>
+
+              <button 
+                id="evalBtn_${s.id}"
+                onclick="evaluateSentenceRec(${s.id})"
+                class="px-4 py-2 hsk-green hover:bg-emerald-600 text-white font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm"
+              >
+                <i class="fa-solid fa-wand-magic-sparkles"></i> 测评认读
+              </button>
+            </div>
+          </div>
+
+          <div id="sentenceStatus_${s.id}" class="mt-2.5 text-xs text-gray-500 px-1">
+            <i class="fa-solid fa-info-circle text-emerald-600"></i> 点击“开始录音”可录制并回放自己的发音；点击“测评认读”在整句朗读结束后自动评分并触发彩带奖励。
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function toggleSentenceRecord(id) {
+      const recBtn = document.getElementById(`recBtn_${id}`);
+      const recText = document.getElementById(`recText_${id}`);
+      const status = document.getElementById(`sentenceStatus_${id}`);
+
+      if (!isRecordingMap[id]) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          mediaRecorder = new MediaRecorder(stream);
+          audioChunks = [];
+
+          mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+          mediaRecorder.onstop = () => {
+            const blob = new Blob(audioChunks, { type: 'audio/mp3' });
+            sentenceAudioMap[id] = URL.createObjectURL(blob);
+            stream.getTracks().forEach(t => t.stop());
+            
+            const playBtn = document.getElementById(`playSelfBtn_${id}`);
+            playBtn.disabled = false;
+            playBtn.className = "px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm cursor-pointer";
+          };
+
+          mediaRecorder.start();
+          isRecordingMap[id] = true;
+          recBtn.className = "px-4 py-2 bg-red-600 text-white font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5 mic-recording";
+          recText.innerText = "停止录音";
+          status.innerHTML = `<span class="text-red-500 font-bold"><i class="fa-solid fa-circle-dot animate-ping mr-1"></i>正在录音中... 请大声朗读整句话，完成后点击“停止录音”。</span>`;
+        } catch (err) {
+          showModal('fa-solid fa-triangle-exclamation text-amber-500 bg-amber-50', '麦克风权限提示', '请在浏览器地址栏允许网页访问麦克风后再开始录音。');
+        }
+      } else {
+        if (mediaRecorder) mediaRecorder.stop();
+        isRecordingMap[id] = false;
+        recBtn.className = "px-4 py-2 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm";
+        recText.innerText = "重新录音";
+        status.innerHTML = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-check-circle mr-1"></i>录音保存成功！点击“回放录音”可试听自己的声音。</span>`;
+      }
+    }
+
+    function playSelfRecord(id) {
+      if (sentenceAudioMap[id]) {
+        const audio = new Audio(sentenceAudioMap[id]);
+        audio.play();
+      }
+    }
+
+    let activeSentenceRec = null;
+
+    function evaluateSentenceRec(id) {
+      if (!SpeechRecognition) {
+        showModal('fa-solid fa-info-circle text-amber-500 bg-amber-50', '浏览器提示', '请使用 Chrome 或 Edge 浏览器进行语音识别测评。');
+        return;
+      }
+
+      if (activeSentenceRec) {
+        try { activeSentenceRec.stop(); } catch(e) {}
+      }
+
+      const sData = sentenceData.find(s => s.id === id);
+      const status = document.getElementById(`sentenceStatus_${id}`);
+      const evalBtn = document.getElementById(`evalBtn_${id}`);
+
+      activeSentenceRec = new SpeechRecognition();
+      activeSentenceRec.lang = 'zh-CN';
+      activeSentenceRec.continuous = true;
+      activeSentenceRec.interimResults = true;
+
+      let fullTranscript = '';
+      if (evalBtn) evalBtn.classList.add('mic-recording');
+      status.innerHTML = `<span class="text-emerald-700 font-bold"><i class="fa-solid fa-wave-square animate-pulse mr-1"></i>正在聆听，请完整朗读整句话（停顿后自动结束并评分）...</span>`;
+
+      activeSentenceRec.onresult = (e) => {
+        let currentCombined = '';
+        for (let i = 0; i < e.results.length; i++) {
+          currentCombined += e.results[i][0].transcript;
+        }
+        fullTranscript = currentCombined.trim();
+        status.innerHTML = `<span class="text-emerald-700 font-medium"><i class="fa-solid fa-wave-square animate-pulse mr-1"></i>正在识别: "${fullTranscript}" ...</span>`;
+      };
+
+      activeSentenceRec.onerror = () => {
+        if (evalBtn) evalBtn.classList.remove('mic-recording');
+        status.innerHTML = `<span class="text-amber-600">语音检测中断，请点击“测评认读”重试。</span>`;
+      };
+
+      activeSentenceRec.onend = () => {
+        if (evalBtn) evalBtn.classList.remove('mic-recording');
+        if (!fullTranscript) {
+          status.innerHTML = `<span class="text-amber-600">未检测到清晰发音，请靠近麦克风重试。</span>`;
+          return;
+        }
+
+        let matchedCount = 0;
+        sData.keyPhrases.forEach(phrase => {
+          if (fullTranscript.includes(phrase)) matchedCount++;
+        });
+
+        const phraseRatio = matchedCount / sData.keyPhrases.length;
+        const cleanTargetLen = sData.text.replace(/[，。！？、]/g, '').length;
+        const cleanSpokenLen = fullTranscript.replace(/[，。！？、\s]/g, '').length;
+        const lengthDiff = Math.abs(cleanSpokenLen - cleanTargetLen) / cleanTargetLen;
+
+        if (phraseRatio >= 0.75 && lengthDiff <= 0.45) {
+          triggerConfetti();
+          status.innerHTML = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check mr-1"></i>识别为：“${fullTranscript}”（整句朗读完整标准，恭喜通关！🎉）</span>`;
+          speakText('朗读得非常标准，恭喜通关');
+        } else {
+          status.innerHTML = `<span class="text-amber-700 font-medium"><i class="fa-solid fa-circle-exclamation text-amber-500 mr-1"></i>识别为：“${fullTranscript}” — 存在漏读或关键词不准确，请完整读出整句话再试一次！</span>`;
+        }
+      };
+
+      activeSentenceRec.start();
+    }
+
+    // ==========================================
+    // 10. Page 5: Comprehension Q&A Dictation & Grading
+    // ==========================================
+    let qaRecognition = null;
+    let isQARecordingMap = {};
+
+    function toggleVoiceInputQA(qId) {
+      if (!SpeechRecognition) {
+        showModal('fa-solid fa-circle-info text-amber-500 bg-amber-50', '浏览器提示', '当前浏览器不支持语音输入，请使用 Chrome 或 Edge 浏览器。');
+        return;
+      }
+
+      const micBtn = document.getElementById(`qaMicBtn${qId}`);
+      const micText = document.getElementById(`qaMicText${qId}`);
+      const textArea = document.getElementById(`qaText${qId}`);
+      const statusText = document.getElementById(`qaScoreText${qId}`);
+
+      if (!isQARecordingMap[qId]) {
+        try {
+          if (qaRecognition) {
+            try { qaRecognition.stop(); } catch(e){}
+          }
+
+          qaRecognition = new SpeechRecognition();
+          qaRecognition.lang = 'zh-CN';
+          qaRecognition.continuous = true;
+          qaRecognition.interimResults = true;
+
+          qaRecognition.onstart = () => {
+            isQARecordingMap[qId] = true;
+            micBtn.classList.add('mic-recording');
+            micText.innerText = '正在录音... (点击停止)';
+            if (statusText) statusText.innerText = '正在聆听您的回答...';
+          };
+
+          qaRecognition.onresult = (e) => {
+            let transcript = '';
+            for (let i = 0; i < e.results.length; i++) {
+              transcript += e.results[i][0].transcript;
+            }
+            textArea.value = transcript;
+          };
+
+          qaRecognition.onerror = () => {
+            isQARecordingMap[qId] = false;
+            micBtn.classList.remove('mic-recording');
+            micText.innerText = '🎤 语音输入回答';
+            if (statusText) statusText.innerText = '录音中断，请重试';
+          };
+
+          qaRecognition.onend = () => {
+            isQARecordingMap[qId] = false;
+            micBtn.classList.remove('mic-recording');
+            micText.innerText = '🎤 语音输入回答';
+            if (statusText && textArea.value.trim()) {
+              statusText.innerText = '已完成语音转文字，可点击下方提交打分';
+            }
+          };
+
+          qaRecognition.start();
+        } catch (err) {
+          showModal('fa-solid fa-triangle-exclamation text-amber-500 bg-amber-50', '提示', '请在浏览器设置中开启麦克风权限。');
+        }
+      } else {
+        if (qaRecognition) {
+          try { qaRecognition.stop(); } catch(e){}
+        }
+        isQARecordingMap[qId] = false;
+        micBtn.classList.remove('mic-recording');
+        micText.innerText = '🎤 语音输入回答';
+      }
+    }
+
+    function gradeQA() {
+      const q1Ans = document.getElementById('qaText1').value.trim();
+      const q2Ans = document.getElementById('qaText2').value.trim();
+
+      if (!q1Ans && !q2Ans) {
+        showModal('fa-solid fa-circle-exclamation text-amber-500 bg-amber-50', '未输入回答', '请先使用语音录音或文字输入回答第（1）和第（2）题后再提交打分！');
+        return;
+      }
+
+      // Q1: 白家月和陈天中学会用手机做什么了？
+      const q1Keywords = ['手机支付', '支付', '网购', '寄快递', '快递', '等等'];
+      let q1Hits = 0;
+      q1Keywords.forEach(kw => { if (q1Ans.includes(kw)) q1Hits++; });
+      let q1Score = q1Ans ? Math.min(100, Math.max(50, q1Hits * 25)) : 0;
+
+      // Q2: 留学生为什么也喜欢网购？
+      const q2Keywords = ['选择多', '价格不高', '便宜', '送货很快', '送货快', '方便'];
+      let q2Hits = 0;
+      q2Keywords.forEach(kw => { if (q2Ans.includes(kw)) q2Hits++; });
+      let q2Score = q2Ans ? Math.min(100, Math.max(50, q2Hits * 25)) : 0;
+
+      document.getElementById('qaScoreText1').innerHTML = q1Ans ? `<span class="text-emerald-600 font-bold">${q1Score} 分</span>` : '<span class="text-red-500">未回答</span>';
+      document.getElementById('qaScoreText2').innerHTML = q2Ans ? `<span class="text-emerald-600 font-bold">${q2Score} 分</span>` : '<span class="text-red-500">未回答</span>';
+
+      const answeredCount = (q1Ans ? 1 : 0) + (q2Ans ? 1 : 0);
+      const avgScore = Math.round((q1Score + q2Score) / answeredCount);
+
+      if (avgScore >= 80) {
+        triggerConfetti();
+        showModal(
+          'fa-solid fa-trophy text-emerald-500 bg-emerald-50',
+          `自动批改得分：${avgScore} 分！🎉`,
+          `太棒了！您的回答要点完整准确！<br><br><b>参考答案：</b><br>（1）他们学会了用手机支付、网购、寄快递等等。<br>（2）因为在中国网购不仅选择多、价格不高，而且送货很快，非常方便。`
+        );
+      } else {
+        showModal(
+          'fa-solid fa-chart-line text-blue-500 bg-blue-50',
+          `自动批改得分：${avgScore} 分`,
+          `回答已记录！请对照参考答案补充关键信息：<br><br><b>参考答案：</b><br>（1）他们学会了用手机支付、网购、寄快递等等。<br>（2）因为在中国网购不仅选择多、价格不高，而且送货很快，非常方便。`
+        );
+      }
+    }
+
+    function resetQA() {
+      document.getElementById('qaText1').value = '';
+      document.getElementById('qaText2').value = '';
+      document.getElementById('qaScoreText1').innerText = '未检测';
+      document.getElementById('qaScoreText2').innerText = '未检测';
+    }
+
+    // ==========================================
+    // 11. Page 6: Guided Story Retelling (13 Blanks)
     // ==========================================
     let showRetellHintsState = false;
     let activeBlankRec = null;
@@ -661,6 +1323,7 @@
 
     function renderRetellPassage() {
       const container = document.getElementById('retellPassageContainer');
+      if (!container) return;
       let html = '<p class="indent-8 leading-[2.6]">';
       retellBlanks.forEach(b => {
         const exactStyle = getExactWidthStyle(b.correct);
@@ -746,7 +1409,56 @@
 
       activeBlankRec.start();
     }
-// ... existing code ... -->
+
+    // Whole-passage Retell Audio Recorder & Playback
+    let retellMediaRecorder = null;
+    let retellAudioChunks = [];
+    let retellAudioUrl = null;
+    let isRetellRecording = false;
+
+    async function toggleRetellFullAudio() {
+      const btn = document.getElementById('retellRecordBtn');
+      const label = document.getElementById('retellRecordText');
+      const playBtn = document.getElementById('playRetellAudioBtn');
+
+      if (!isRetellRecording) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          retellMediaRecorder = new MediaRecorder(stream);
+          retellAudioChunks = [];
+
+          retellMediaRecorder.ondataavailable = e => retellAudioChunks.push(e.data);
+          retellMediaRecorder.onstop = () => {
+            const blob = new Blob(retellAudioChunks, { type: 'audio/mp3' });
+            retellAudioUrl = URL.createObjectURL(blob);
+            stream.getTracks().forEach(t => t.stop());
+
+            playBtn.disabled = false;
+            playBtn.className = "px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-medium rounded-xl text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm cursor-pointer";
+          };
+
+          retellMediaRecorder.start();
+          isRetellRecording = true;
+          btn.className = "px-4 py-2 bg-red-600 text-white font-medium rounded-xl text-xs sm:text-sm transition flex items-center gap-1.5 mic-recording";
+          label.innerText = "⏹️ 停止录制复述";
+        } catch (err) {
+          showModal('fa-solid fa-triangle-exclamation text-amber-500 bg-amber-50', '权限提示', '请允许浏览器访问麦克风以录制完整复述。');
+        }
+      } else {
+        if (retellMediaRecorder) retellMediaRecorder.stop();
+        isRetellRecording = false;
+        btn.className = "px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm";
+        label.innerText = "🎙️ 重新录制复述";
+      }
+    }
+
+    function playRetellFullAudio() {
+      if (retellAudioUrl) {
+        const audio = new Audio(retellAudioUrl);
+        audio.play();
+      }
+    }
+
     function gradeRetell() {
       let correctCount = 0;
       retellBlanks.forEach(item => {
@@ -771,7 +1483,16 @@
       });
 
       const score = Math.round((correctCount / retellBlanks.length) * 100);
-// ... existing code ... -->
+      document.getElementById('retellScoreTag').innerText = `${score} 分 (${correctCount}/${retellBlanks.length})`;
+
+      if (score >= 85) {
+        triggerConfetti();
+        showModal('fa-solid fa-trophy text-emerald-500 bg-emerald-50', `课文复述评分：${score} 分！🎉`, `非常出色！你成功填对了 ${correctCount}/${retellBlanks.length} 处复述要点！`);
+      } else {
+        showModal('fa-solid fa-wand-magic-sparkles text-blue-500 bg-blue-50', `课文复述评分：${score} 分`, `已完成检测（答对 ${correctCount}/${retellBlanks.length} 空）。红色边框处可点击“显示提示词”对照修改，然后点击“录制完整复述”完整流利地复述一遍课文！`);
+      }
+    }
+
     function resetRetell() {
       retellBlanks.forEach(item => {
         const input = document.getElementById(`blank_${item.id}`);
@@ -785,4 +1506,55 @@
       });
       document.getElementById('retellScoreTag').innerText = '未检测';
     }
-// ... existing code ... -->
+
+    // ==========================================
+    // 12. Confetti & Modal Helpers
+    // ==========================================
+    function triggerConfetti() {
+      if (typeof confetti === 'function') {
+        confetti({
+          particleCount: 100,
+          spread: 70,
+          origin: { y: 0.6 }
+        });
+      }
+    }
+
+    function showModal(iconClass, title, message) {
+      const modal = document.getElementById('resultModal');
+      const modalCard = document.getElementById('modalCard');
+      document.getElementById('modalIcon').className = `w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl ${iconClass}`;
+      document.getElementById('modalTitle').innerText = title;
+      document.getElementById('modalMessage').innerHTML = message;
+
+      modal.classList.remove('hidden');
+      setTimeout(() => {
+        modal.classList.remove('opacity-0');
+        modalCard.classList.remove('scale-95');
+        modalCard.classList.add('scale-100');
+      }, 10);
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('resultModal');
+      const modalCard = document.getElementById('modalCard');
+      modal.classList.add('opacity-0');
+      modalCard.classList.remove('scale-100');
+      modalCard.classList.add('scale-95');
+      setTimeout(() => modal.classList.add('hidden'), 300);
+    }
+
+    // ==========================================
+    // 13. Initialize All Components on Load
+    // ==========================================
+    window.onload = () => {
+      renderSidebar();
+      renderQuizPart1();
+      renderSpeechTest();
+      renderSentencePractice();
+      renderRetellPassage();
+      goToPage(1);
+    };
+  </script>
+</body>
+</html>
